@@ -149,6 +149,8 @@ def install(stock="stock.bin"):
 
 
 def flash_file(file, *options):
+    if unknown := set(options) - {"--dry-run"}:
+        raise Refused(f"unknown option {' '.join(sorted(unknown))}")
     data = pathlib.Path(file).read_bytes()
     with to_ourselves() as path:
         with cam.Camera(path) as c:
@@ -181,9 +183,12 @@ def main(args=None):
             confirm(c)
 
     commands = {"status": status, "fetch": fetch, "backup": backup, "install": install, "restore": restore, "test": run_test, "build": build_file, "flash": flash_file, "confirm": keep}
-    if name not in commands:
+    if name == "help" or {"--help", "-h"} & {name, *rest}:
         print(__doc__)
-        return 0 if name in ("help", "--help", "-h") else 2
+        return 0
+    if name not in commands:
+        print(__doc__, file=sys.stderr)
+        return 2
     try:
         return 1 if commands[name](*rest) is False else 0
     except TypeError as e:
@@ -193,6 +198,10 @@ def main(args=None):
         return 2
     except Refused as e:
         print(f"STOP: {e}\nNothing was changed.", file=sys.stderr)
+        return 1
+    except FileNotFoundError as e:
+        hint = ". ./brio fetch gets it from Logitech" if e.filename == "stock.bin" else ""
+        print(f"PROBLEM: there is no file {e.filename}{hint}", file=sys.stderr)
         return 1
     except (cam.NoCamera, RuntimeError, OSError) as e:
         print(f"PROBLEM: {e}", file=sys.stderr)

@@ -1,13 +1,16 @@
 """python3 -m unittest discover tests      The safety net tests also need the packages keystone-engine and unicorn."""
+import contextlib
+import io
 import pathlib
 import random
 import struct
 import sys
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "firmware"), str(ROOT / "tests")]
-from brio import build, image, lz  # noqa: E402
+from brio import build, cli, image, lz  # noqa: E402
 from brio.flash import confirm, flash, free_slot, running  # noqa: E402
 from brio.image import CODE, CONTAINER, COPY1, COPY2, LOAD, NOTES, Refused  # noqa: E402
 from fake_camera import FakeCamera, PowerCut, make_image  # noqa: E402
@@ -245,6 +248,32 @@ class SafetyNet(unittest.TestCase):
 
 
 @unittest.skipUnless((ROOT / "stock.bin").exists(), "needs stock.bin (./brio fetch)")
+class CommandLine(unittest.TestCase):
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "to_ourselves", side_effect=AssertionError("touched the camera")):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_help_never_does_anything(self):
+        for args in (["help"], ["-h"], *([c, "--help"] for c in ("install", "flash", "backup", "fetch", "restore"))):
+            code, out, _ = self.run_cli(*args)
+            self.assertEqual(code, 0, args)
+            self.assertIn("./brio COMMAND", out)
+
+    def test_mistyped_dry_run_does_not_flash(self):
+        code, _, err = self.run_cli("flash", __file__, "--dryrun")
+        self.assertEqual(code, 1)
+        self.assertIn("--dryrun", err)
+
+    def test_missing_file_and_unknown_command(self):
+        code, _, err = self.run_cli("install", "no-such-file.bin")
+        self.assertEqual(code, 1)
+        self.assertIn("no-such-file.bin", err)
+        self.assertEqual(self.run_cli("instal")[0], 2)
+
+
 class RealBuild(unittest.TestCase):
     def test_known_result(self):
         import hashlib
