@@ -125,7 +125,8 @@ impl Camera {
         self.xu(6, 1, &mut v.to_le_bytes())
     }
     pub fn start(&mut self) -> R<()> {
-        set_format(self.fd, 1, 1920, 1080, b"YUYV", 0, 0)?;
+        // a camera that offers only raw video calls it by its name, the others pass it off as a normal mode
+        set_format(self.fd, 1, 1920, 1080, b"GR16", 0, 0).or_else(|_| set_format(self.fd, 1, 1920, 1080, b"YUYV", 0, 0))?;
         let mut p = Parm([0; 51]);
         p.0[0] = 1;
         p.0[3] = 1;

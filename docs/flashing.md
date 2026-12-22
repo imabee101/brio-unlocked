@@ -28,7 +28,7 @@ They run before anything else and look at this build's note in flash:
 | `TRY1GOOD` | Confirmed | Start the firmware |
 
 **So a bad build needs nothing but unplugging the camera and plugging it in again.** `./brio install` confirms a build only after raw video and all normal
-modes have passed their tests.
+modes that it offers have passed their tests.
 
 ## What `./brio install` does
 
@@ -57,7 +57,7 @@ modes have passed their tests.
 ./brio restore          # Logitech's 2.0.58, needs stock.bin (./brio fetch)
 ```
 
-This uses the same checks. The factory firmware is still in copy 1 as well, and Logitech's own update program keeps working.
+This uses the same checks. The factory firmware is still in copy 1 as well, and Logitech's own update program keeps working (not tried with an [only-raw](firmware.md#only-raw) build).
 
 ## If something goes wrong
 
@@ -70,7 +70,7 @@ This uses the same checks. The factory firmware is still in copy 1 as well, and 
 
 ## Has this been tested?
 
-- On one real camera: six builds flashed, all read back exactly, all started.
+- On one real camera: eight builds flashed, all read back exactly, all started.
 - The camera's real bootloader (from a backup, so not in this repository) ran in an emulator, with builds that hang, power cuts at 32 random moments
   while writing, a power cut while going back, and a flipped bit. It always ended on a working firmware.
 - `make test-tools` repeats this without Logitech's code: the real flasher against a simulated camera that loses power at every step, and the real safety net in a

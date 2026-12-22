@@ -60,11 +60,35 @@ PATCHES = [
     (0x1005F08, bytes.fromhex("c3200001"), bytes.fromhex("b420c000"), "raw video: height in the size table"),
     (0x1006C8C, bytes.fromhex("514cc32564342d01"), bytes.fromhex("a834b435b435c046"), "raw video: 1920+168 by 1080+360 pixels expected"),
 ]
+# Only raw: the camera describes itself over USB as one raw video mode and nothing else.  The firmware puts that description
+# together from 66 pieces listed at PIECES; a piece of length 0 leaves something out.
+PIECES, NOTHING = 0x10409F0, 0x10403C2
+LEFT_OUT = [
+    (range(15, 16), "infrared camera: its output"),
+    (range(28, 39), "MJPEG and NV12 video"),
+    (range(42, 51), "infrared camera: its video"),
+    (range(61, 65), "button interface"),
+]
+ONLY_RAW = [
+    (0x10403BC, u16(640, 480, 0x3307), u16(1920, 1080, 0x3301), "USB 3: the one mode, 30 frames a second"),
+    (0x10404A0, u16(640, 480, 0x3307), u16(1920, 1080, 0x9901), "USB 2: the same, as far as it goes"),
+    (0x1009494, u16(0x2113), u16(0x2101), "number of modes: 1"),
+    (0x100949A, u16(0x83BE), u16(0x83B9), "number of modes at USB 1 speed: 1"),
+    (0x104032A, b"YUY2", b"GR16", "called raw (green-red first), so apps do not take it for a finished picture"),
+    (0x1009520, u16(0xD053), u16(0xE053), "one kind of video at every speed ..."),
+    (0x10095CC, u16(0x2110), u16(0x210E), "... in a shorter list ..."),
+    (0x10095D2, u16(0x2103), u16(0x2101), "... of one entry"),
+    (0x10090E8, u16(0x7148), u16(0x7348), "Logitech's own layout without the infrared camera"),
+    (0x100AA20, u16(0x7005), u16(0x7004), "no microphone"),
+    (0x100AD1A, u16(0x2401), u16(0x2400), "no microphone, whatever the settings memory says"),
+    (0x10094FC, u16(0x2003), u16(0x2002), "2 interfaces: control and video"),
+]
 TABLE, TABLE_PACKED, TABLE_SIZE, TABLE_AT = 0x106C0FC, 0x9CC, 0x3088, 0x12D304 - 0x12B0DC  # packed start values; the raw size is in there
 
 
-def build(stock, slot, say=print, hang=False):
-    """`stock`: Logitech's image file. `slot`: a note in flash that no earlier build used. `hang`: only for tests in an emulator."""
+def build(stock, slot, say=print, hang=False, only_raw=False):
+    """`stock`: Logitech's image file. `slot`: a note in flash that no earlier build used. `hang`: only for tests in an emulator.
+    `only_raw`: the camera offers its raw video and nothing else"""
     if hashlib.sha256(stock).hexdigest() != STOCK_SHA256:
         raise Refused("this is not Logitech's firmware 2.0.58 for the Brio (./brio fetch gets it)")
     p = bytearray(stock[CONTAINER:])
@@ -79,8 +103,18 @@ def build(stock, slot, say=print, hang=False):
         p[o : o + len(new)] = new
         say(f"  {address:#09x}  {why}")
 
-    for change in PATCHES:
+    for change in PATCHES + (ONLY_RAW if only_raw else []):
         patch(*change)
+    if only_raw:
+        if p[at(NOTHING)]:
+            raise Refused("the empty piece is not empty")
+        for pieces, what in LEFT_OUT:
+            for i in pieces:
+                o = at(PIECES + 4 * i)
+                if not LOAD < struct.unpack_from("<I", p, o)[0] < LOAD + STOCK_LENGTH:
+                    raise Refused(f"piece {i}: unexpected contents")
+                p[o : o + 4] = u32(NOTHING)
+            say(f"  {PIECES + 4 * pieces[0]:#09x}  left out: {what}")
 
     o = at(TABLE)
     values = bytearray(lz.unpack(p[o : o + TABLE_PACKED], TABLE_SIZE)[0])

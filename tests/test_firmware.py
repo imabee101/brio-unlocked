@@ -273,6 +273,40 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_cli("instal")[0], 2)
 
 
+def usb_description(firmware, speed):
+    u, r = unicorn, arm
+    program = firmware[image.CONTAINER + COPY1 + CODE :][:0x70000]
+    state, out = 0x10401C0, {0: 0x10582BA, 1: 0x1057702, 2: 0x1058896}[speed]
+    m = u.Uc(u.UC_ARCH_ARM, u.UC_MODE_ARM)
+    for at, size in ((0, 0x10000), (0x100000, 0x100000), (LOAD, 0x200000), (0x2000000, 0x10000), (0x3000000, 0x1000)):
+        m.mem_map(at, size)
+    m.mem_write(LOAD, program)
+    m.mem_write(0x104000, program[0x45020:0x6C020])  # the part that runs from fast memory
+    m.mem_write(state, bytes([speed, 0, 1]))
+    m.mem_write(state + 0xE, bytes([0, 0xB4, 2]))  # what the patched start-up leaves here: no microphone
+
+    def back(m):
+        m.reg_write(r.UC_ARM_REG_PC, m.reg_read(r.UC_ARM_REG_LR))
+
+    def copy(m, *_):
+        to, start, n = (m.reg_read(r.UC_ARM_REG_R0 + i) for i in range(3))
+        m.mem_write(to, bytes(m.mem_read(start, n)))
+        back(m)
+
+    m.hook_add(u.UC_HOOK_CODE, lambda m, *_: back(m), begin=0x100412A, end=0x100412A)  # debug messages
+    m.hook_add(u.UC_HOOK_CODE, copy, begin=0x3340, end=0x3340)  # copy routine in the chip's own memory
+
+    def call(function, argument):
+        for register, value in ((r.UC_ARM_REG_R0, argument), (r.UC_ARM_REG_SP, 0x2008000), (r.UC_ARM_REG_LR, 0x3000001)):
+            m.reg_write(register, value)
+        m.emu_start(function | 1, 0x3000000, count=5_000_000)
+
+    call(0x1009468, min(speed, 1))
+    length = struct.unpack("<H", m.mem_read(state + 0x26, 2))[0]
+    call(0x1009B44, length)
+    return bytes(m.mem_read(out, length))
+
+
 @unittest.skipUnless((ROOT / "stock.bin").exists(), "needs stock.bin (./brio fetch)")
 class RealBuild(unittest.TestCase):
     def test_known_result(self):
@@ -282,6 +316,35 @@ class RealBuild(unittest.TestCase):
         out = build.build((ROOT / "stock.bin").read_bytes(), 0, quiet)
         image.check(out, quiet)
         self.assertEqual(hashlib.sha256(out).hexdigest(), known["slot-0"])
+        out = build.build((ROOT / "stock.bin").read_bytes(), 0, quiet, only_raw=True)
+        image.check(out, quiet)
+        self.assertEqual(hashlib.sha256(out).hexdigest(), known["only-raw-slot-0"])
+
+    @unittest.skipUnless(keystone, "needs keystone-engine and unicorn")
+    def test_usb_description(self):
+        """Runs the firmware's own code that puts the USB description together, at all three USB speeds"""
+        stock = (ROOT / "stock.bin").read_bytes()
+        for speed in (0, 1, 2):
+            d = usb_description(build.build(stock, 0, quiet, only_raw=True), speed)
+            pieces, interfaces, formats = [], set(), []
+            while d:
+                pieces.append(d[: d[0]])
+                d = d[d[0] :]
+            for p in pieces:
+                if p[1] == 4:
+                    interfaces.add((p[2], p[5], p[6]))
+                    video = p[6] == 2
+                elif p[1] == 0x24 and p[2] in (4, 6, 16) and video:
+                    formats.append((p[4], p[5:9]))
+                elif p[1] == 0x24 and p[2] in (5, 7, 17) and video and speed:
+                    self.assertEqual(struct.unpack_from("<2H", p, 5), (1920, 1080))
+            self.assertEqual(sum(map(len, pieces)), struct.unpack_from("<H", pieces[0], 2)[0])
+            self.assertEqual(pieces[0][4], 2)
+            self.assertEqual(interfaces, {(0, 14, 1), (1, 14, 2)})
+            self.assertEqual(formats, [(1, b"GR16")])
+            # the camera's own controls are how it is run, updated and restored: units 6, 9 and 11 must stay
+            units = {p[3] for p in pieces if p[1:3] == b"\x24\x06"}
+            self.assertLessEqual({6, 9, 11}, units)
 
 
 if __name__ == "__main__":

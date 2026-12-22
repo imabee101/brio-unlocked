@@ -49,7 +49,7 @@ Six minutes without a break: 10,709 frames, none late by more than half a frame.
 [docs/measurements.md](docs/measurements.md).
 
 **What it does not do:** 4K. The sensor's 2x2 mode collects the light of four pixels in one, and that is what makes the dark work. The
-result is a sharp 1080p. The camera's own 4K mode stays available to apps that pick the original camera.
+result is a sharp 1080p. The camera's own 4K mode stays available to apps that pick the original camera, unless you choose [only raw](#only-raw).
 
 ## How the camera was opened up
 
@@ -94,6 +94,16 @@ git clone https://github.com/imabee101/brio-unlocked.git && cd brio-unlocked
 Choose **Brio Live** in your apps, or open [`viewer/index.html`](viewer/index.html) in a Chromium-based browser to just look at it.
 
 **To undo everything:** `./install.sh --remove`, then `./brio restore`. [Details](docs/flashing.md#going-back)
+
+## Only raw
+
+```bash
+./brio install --only-raw
+```
+
+Now the camera offers its raw video and nothing else: no Logitech modes, no 4K, no infrared camera, no microphone, no button. Ordinary apps have nothing left
+to pick but **Brio Live**. It stays that way on any computer, so choose this for a camera that lives on your Linux PC. A plain `./brio install`
+brings the other modes back. [What changes](docs/firmware.md#only-raw)
 
 ## Make it yours
 

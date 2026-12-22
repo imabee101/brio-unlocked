@@ -7,7 +7,7 @@ What is known about the camera, all of it learned from one Logitech Brio (046d:0
 | Main chip | Alpha Imaging AIT842. ARM code, 4 MB flash, USB 3 |
 | Image processor | onsemi AP1302, between sensor and main chip |
 | Sensor | 13 megapixels, 4208 x 3120, colour filter green-red / blue-green. 2x2 mode: 2088 x 1440 |
-| Second camera | infrared, for face login. Not touched by this project |
+| Second camera | infrared, for face login. Untouched, or hidden by an [only-raw](firmware.md#only-raw) build |
 
 ## Sensor, measured
 

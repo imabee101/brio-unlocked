@@ -4,11 +4,12 @@
   fetch [FILE]        get Logitech's original firmware from Logitech and check it (default: stock.bin; needs 7z)
   backup FILE         read the camera's complete flash memory, 4 MB, about 2 minutes. Changes nothing
   install [STOCK]     all in one: build, check, flash, restart, test, confirm (default: stock.bin)
+                      --only-raw: the camera offers its raw video and nothing else, so apps show only "Brio Live"
   restore [STOCK]     put Logitech's original firmware back
   test                raw video and every normal mode: frame rates and lost frames
 
 Single steps, for development
-  build STOCK OUT N   build an image with note number N (0-255; every flashed build needs a new one)
+  build STOCK OUT N   build an image with note number N (0-255; every flashed build needs a new one).   --only-raw as above
   flash FILE          check, write and read back an image, then restart.   --dry-run checks only
   confirm             keep the running build. A build that is never confirmed is gone after the next restart
 """
@@ -111,15 +112,20 @@ def restart(path):
     raise RuntimeError("the camera did not come back: unplug it and plug it in. It then runs its factory firmware")
 
 
-def test(path, modes=True):
+def test(path, only_raw=None):
     ok = True
+    offered = cam.formats(path)
+    print(f"  ... the camera offers {', '.join(offered)}")
+    if only_raw is not None and only_raw != (offered == ["GR16"]):
+        print("  BAD that is not what this build should offer")
+        ok = False
     for _ in range(3):  # starting and stopping matter as much as running
         fps, wrong, errors = cam.test_raw(path, RAW_BYTES, 1.5)
         good = abs(fps - 30) < 0.5 and not wrong and not errors
         ok &= good
         print(f"  {'ok ' if good else 'BAD'} raw 2088x1440, 10 bit: {fps:.1f} fps, {wrong} damaged frames, {errors} errors")
         time.sleep(0.4)
-    if modes:
+    if offered != ["GR16"]:
         cam.fixed_rate(path)
         for w, h, code, want in MODES:
             fps, lost = cam.test_mode(path, w, h, code, want)
@@ -130,18 +136,28 @@ def test(path, modes=True):
     return ok
 
 
-def install(stock="stock.bin"):
+def only_known(options, *known):
+    if unknown := [o for o in options if o not in known]:
+        raise Refused(f"unknown option {' '.join(unknown)}")
+
+
+def install(*args):
+    options = [a for a in args if a.startswith("-")]
+    only_known(options, "--only-raw")
+    stock, *more = [a for a in args if a not in options] or ["stock.bin"]
+    only_known(more)
+    only_raw = "--only-raw" in options
     data = pathlib.Path(stock).read_bytes()
     with to_ourselves() as path:
         with cam.Camera(path) as c:
             slot = free_slot(c)
             print(f"building, note number {slot}")
-            image = build(data, slot)
+            image = build(data, slot, only_raw=only_raw)
             print("checking and flashing")
             flash(c, image)
         path = restart(path)
         print("testing")
-        if not test(path):
+        if not test(path, only_raw):
             raise RuntimeError("the tests failed, so this build is not confirmed. Unplug the camera and plug it in: it goes back to its factory firmware by itself")
         with cam.Camera(path) as c:
             confirm(c)
@@ -149,8 +165,7 @@ def install(stock="stock.bin"):
 
 
 def flash_file(file, *options):
-    if unknown := set(options) - {"--dry-run"}:
-        raise Refused(f"unknown option {' '.join(sorted(unknown))}")
+    only_known(options, "--dry-run")
     data = pathlib.Path(file).read_bytes()
     with to_ourselves() as path:
         with cam.Camera(path) as c:
@@ -171,8 +186,9 @@ def main(args=None):
     args = sys.argv[1:] if args is None else args
     name, rest = (args[0], args[1:]) if args else ("help", [])
 
-    def build_file(stock, out, slot):
-        pathlib.Path(out).write_bytes(build(pathlib.Path(stock).read_bytes(), int(slot)))
+    def build_file(stock, out, slot, *options):
+        only_known(options, "--only-raw")
+        pathlib.Path(out).write_bytes(build(pathlib.Path(stock).read_bytes(), int(slot), only_raw=bool(options)))
 
     def run_test():
         with to_ourselves() as path:

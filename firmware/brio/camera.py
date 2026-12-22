@@ -182,12 +182,25 @@ class Video:
             os.close(self.fd)
 
 
+def formats(path):
+    """The kinds of video that the camera offers, as four-letter codes"""
+    found = []
+    with open(path, "rb+", buffering=0) as f:
+        while True:
+            d = (C.c_uint32 * 16)(len(found), 1)
+            try:
+                fcntl.ioctl(f, _v4l(3, 2, 64), d)
+            except OSError:
+                return found
+            found.append(d[11].to_bytes(4, "little").decode())
+
+
 def test_raw(path, size, seconds=2.0):
     """Frames per second of raw video, number of frames with a wrong size, errors counted by the image processor"""
     with Camera(path) as c:
         c.raw(True)
         try:
-            v = Video(path, 1920, 1080, "YUYV", 30)
+            v = Video(path, 1920, 1080, "GR16" if "GR16" in formats(path) else "YUYV", 30)
             try:
                 v.frame(4)
                 for address, value in ((0x2000, 1920), (0x2002, 1440), (0x2020, 30 << 8), (0x2014, 1)):

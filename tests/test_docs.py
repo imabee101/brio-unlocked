@@ -38,8 +38,7 @@ class Docs(unittest.TestCase):
             for target in re.findall(r"(?:^|`|&& )make ([a-z-]+)", code, re.M):
                 self.assertIn(target, targets, file.name)
             for option in re.findall(r"brio-live (--[a-z-]+)", code) + re.findall(r"`(--[a-z-]+)", code):
-                if option != "--dry-run":
-                    self.assertIn(f'"{option}"', engine, file.name)
+                self.assertTrue(option in help_text or f'"{option}"' in engine, f"{file.name}: nothing knows {option}")
 
     def test_nothing_personal_or_foreign(self):
         listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
