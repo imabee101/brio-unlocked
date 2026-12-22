@@ -247,7 +247,6 @@ class SafetyNet(unittest.TestCase):
         self.assertEqual(self.start(c.flash, 6), "factory")
 
 
-@unittest.skipUnless((ROOT / "stock.bin").exists(), "needs stock.bin (./brio fetch)")
 class CommandLine(unittest.TestCase):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -274,6 +273,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_cli("instal")[0], 2)
 
 
+@unittest.skipUnless((ROOT / "stock.bin").exists(), "needs stock.bin (./brio fetch)")
 class RealBuild(unittest.TestCase):
     def test_known_result(self):
         import hashlib
