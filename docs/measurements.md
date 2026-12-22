@@ -32,7 +32,7 @@ The card swings 1.1 times a second over a fifth of the picture. `make test-pictu
 
 | | |
 |---|---|
-| 10,709 frames in 6 minutes, read like an app does | 30.0 fps, longest gap 49 ms, brightness within 0.6 of 255 |
+| 10,709 frames in 6 minutes, read like an app does | 30.0 fps, longest gap 42 ms, brightness drifted by 3.4 of 255 over the whole run, never by more than 0.15 at once |
 | Finished picture after the camera starts sending a frame | 40 to 45 ms, of which the camera sends for 33 |
 | App opens the camera, first picture | 1.6 s |
 | Camera unplugged and back while an app watches | picture back by itself in a few seconds |
