@@ -228,7 +228,8 @@ fn decode(raw: &[u8], out: &mut [f64]) {
     }
 }
 /// The sensor's own pattern differs from pixel to pixel but averages to nothing over a small area. Where it does not, a lamp
-/// was bright enough to be seen: no correction there, or its shape would be subtracted from every picture. Returns the share left out.
+/// was bright enough to be seen: only the level of the surroundings goes in there, or the lamp's shape would be subtracted from
+/// every picture. (Not zero: half a step off is a coloured patch in the dark.) Returns the share left out.
 fn leave_out_light(map: &mut [f32]) -> f32 {
     const X: usize = 1044;
     let y_max = map.len() / X;
@@ -257,12 +258,13 @@ fn leave_out_light(map: &mut [f32]) -> f32 {
         })
         .collect();
     let t = sums(&|i| lit[i] as u8 as f64);
+    let out: Vec<bool> = (0..map.len()).map(|i| mean(&t, i % X, i / X, 10) > 0.0).collect();
+    let (level, kept) = (sums(&|i| if out[i] { 0.0 } else { map[i].clamp(-3.0, 3.0) as f64 }), sums(&|i| !out[i] as u8 as f64));
     let mut n = 0;
-    for (i, v) in map.iter_mut().enumerate() {
-        if mean(&t, i % X, i / X, 10) > 0.0 {
-            *v = 0.0;
-            n += 1;
-        }
+    for (i, v) in map.iter_mut().enumerate().filter(|(i, _)| out[*i]) {
+        let around = [20, 40, 80, 160, 1044].into_iter().map(|r| (mean(&level, i % X, i / X, r), mean(&kept, i % X, i / X, r)));
+        *v = around.into_iter().find(|a| a.1 > 0.3).map_or(0.0, |a| (a.0 / a.1) as f32);
+        n += 1;
     }
     n as f32 / map.len() as f32
 }
@@ -642,10 +644,11 @@ mod tests {
     #[test]
     fn lamps_stay_out_of_the_fixed_pattern() {
         let mut seed = 7u32;
+        let slope = |x: usize| -0.6 * x as f32 / 1044.0; // the black of a real sensor is not level
         let mut map: Vec<f32> = (0..1044 * 719)
-            .map(|_| {
+            .map(|i| {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 1.4
+                ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 1.4 + slope(i % 1044)
             })
             .collect();
         for y in 100..112 {
@@ -656,7 +659,7 @@ mod tests {
         map[400 * 1044 + 700] = 60.0;
         let before = map.clone();
         let share = super::leave_out_light(&mut map);
-        assert!((90..122).all(|y| (292..348).all(|x| map[y * 1044 + x] == 0.0)), "lamp left in");
+        assert!((90..122).all(|y| (292..348).all(|x| (map[y * 1044 + x] - slope(x)).abs() < 0.1)), "lamp left in, or a step at its edge");
         assert_eq!(map[400 * 1044 + 700], 60.0);
         assert!(share < 0.01 && before.iter().zip(&map).filter(|(a, b)| a != b).count() < 7000, "too much left out: {share}");
     }
