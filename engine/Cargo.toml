@@ -1,0 +1,16 @@
+[package]
+name = "brio-live"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Turns raw video from a Logitech Brio into the best 1080p picture it can give"
+license = "MIT"
+repository = "https://github.com/imabee101/brio-unlocked"
+
+[dependencies]
+ash = "0.38.0"
+libc = "0.2.192"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

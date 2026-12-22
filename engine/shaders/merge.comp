@@ -1,0 +1,63 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// Average with the past only where the difference is what noise alone would give.
+// r: average squared difference over expected noise (1 = pure noise).  z: the same for the area's mean, which catches slow, faint changes.
+void test(ivec2 q, ivec2 v, out float r, out float z) {
+    vec4 sd = vec4(0), sv = vec4(0), s2 = vec4(0), mv = vec4(0), md = vec4(0);
+    for (int j = -3; j <= 3; j++)
+        for (int i = -3; i <= 3; i++) {
+            ivec2 a = q + ivec2(i, j), b = a + v;
+            float w = exp(-float(i * i + j * j) / 9.);
+            vec4 h = h0[qi(b)], d = cur[qi(a)] - h, e = qvar(h) * (1. + 1. / max(n0[qi(b)], 1.));
+            s2 += w * d * d;
+            sv += w * e;
+            md += w * d;
+            mv += w * w * e;
+        }
+    r = dot(s2, vec4(1)) / dot(sv, vec4(1));
+    z = dot(md * md / mv, vec4(.25));
+}
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= QW || q.y >= QH) return;
+    int k = qi(q);
+    vec4 c = cur[k];
+    if (p.hs < .5) {
+        h1[k] = c;
+        n1[k] = 1.;
+        return;
+    }
+    float r, z;
+    test(q, ivec2(0), r, z);
+    ivec2 v = ivec2(0);
+    float cost = r + .1 * z - p.r1;
+    ivec2 t = (q - 8) / 16;  // standing still gets the benefit of the doubt, but only a little
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            ivec2 f = clamp(t + ivec2(i, j), ivec2(0), ivec2(FW - 1, FH - 1));
+            ivec2 w = mv[TW * TH + f.y * FW + f.x];
+            if (w == ivec2(0) || w == v) continue;
+            float r2, z2;
+            test(q, w, r2, z2);
+            float c2 = r2 + .1 * z2;
+            if (c2 < cost) {
+                cost = c2;
+                r = r2;
+                z = z2;
+                v = w;
+            }
+        }
+    ivec2 b = q + v;
+    bool inside = all(greaterThanEqual(b, ivec2(0))) && b.x < QW && b.y < QH;
+    float move = max(smoothstep(p.r2, p.r3, r), smoothstep(2., 6., z));
+    if (!inside) move = 1.;
+    float n = min(n0[qi(b)], p.nmax - 1.) * (1. - move);
+    if (v != ivec2(0)) n = min(n, 5.);  // a long memory of moving areas turns small errors into large soft patches
+    // The offsets are measured against the past, so removing them everywhere would freeze the first frame's offsets for good.
+    // Areas as old as the rest of their row take the row as it came and the offsets cancel out over time; only newer
+    // (just uncovered) and moving areas keep the correction, which makes them match their surroundings.
+    vec4 row = vec4(vec2(green[2 * q.y]), vec2(green[2 * q.y + 1]));
+    if (v == ivec2(0)) c += row * smoothstep(.3, .8, n / max(green[2 * QH + q.y], 1.));
+    h1[k] = mix(h0[qi(b)], c, 1. / (n + 1.));
+    n1[k] = n + 1.;
+}

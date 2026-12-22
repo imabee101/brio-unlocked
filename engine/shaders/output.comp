@@ -1,0 +1,31 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+vec3 g(ivec2 x) {
+    x = clamp(x, ivec2(0), ivec2(OW - 1, OH - 1));
+    return rgb[x.y * OW + x.x].rgb;
+}
+float l(ivec2 x) { return dot(g(x), vec3(.2126, .7152, .0722)); }
+float rnd(ivec2 x) {
+    return fract(52.9829189 * fract(dot(vec2(x) + 5.588238 * mod(p.frame, 64.), vec2(.06711056, .00583715))));
+}
+vec3 one(ivec2 x) {
+    vec3 c = g(x);
+    float y = l(x), a = l(x + ivec2(1, 0)), b = l(x - ivec2(1, 0)), d = l(x + ivec2(0, 1)), e = l(x - ivec2(0, 1)),
+          hi = max(y, max(max(a, b), max(d, e))), lo = min(y, min(min(a, b), min(d, e)));
+    float h = y - (a + b + d + e) * .25, m = .5 * p.sharp * smoothstep(.002, .012, abs(h));
+    float n = clamp(y + h * m * 4., lo - .03, hi + .03);
+    return clamp(c + (n - y), 0., 1.);
+}
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (o.x >= OW / 2 || o.y >= OH) return;
+    ivec2 x = ivec2(o.x * 2, o.y);
+    vec3 a = one(x), b = one(x + ivec2(1, 0)), m = (a + b) * .5;
+    const vec3 K = vec3(.2126, .7152, .0722);
+    float ya = dot(a, K), yb = dot(b, K), ym = dot(m, K);
+    vec4 v =
+        vec4(16. + 219. * ya, 128. + 224. * (m.b - ym) / 1.8556, 16. + 219. * yb, 128. + 224. * (m.r - ym) / 1.5748) +
+        vec4(rnd(x), rnd(x + ivec2(17, 31)), rnd(x + ivec2(1, 0)), rnd(x + ivec2(43, 11)));
+    uvec4 u = uvec4(clamp(v, vec4(1), vec4(254)));
+    yuyv[o.y * OW / 2 + o.x] = u.x | (u.y << 8) | (u.z << 16) | (u.w << 24);
+}

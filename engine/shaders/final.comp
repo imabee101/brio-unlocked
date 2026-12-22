@@ -1,0 +1,72 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+vec4 cub(float t) {
+    return vec4(((-.5 * t + 1.) * t - .5) * t, (1.5 * t - 2.5) * t * t + 1., ((-1.5 * t + 2.) * t + .5) * t,
+                (.5 * t - .5) * t * t);
+}
+float enc(float x) { return x <= .0031308 ? 12.92 * x : 1.055 * pow(x, 1. / 2.4) - .055; }
+float curve(float x) {
+    x *= .62;
+    return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.);
+}
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (o.x >= OW || o.y >= OH) return;
+    const float sc = float(W) / float(OW);
+    vec2 f = (vec2(o) + .5) * sc - .5 + vec2(0., 133.);
+    ivec2 b = ivec2(floor(f));
+    vec4 wx = cub(f.x - b.x), wy = cub(f.y - b.y);
+    vec3 c = vec3(0), mn = vec3(1e9), mx = vec3(0);
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            vec3 v = A[fi(b + ivec2(i - 1, j - 1))].rgb;
+            c += v * wx[i] * wy[j];
+            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
+                mn = min(mn, v);
+                mx = max(mx, v);
+            }
+        }
+    c = clamp(c, mn, mx) * p.key;
+    float clip = smoothstep(.8, 1., max(c.r, max(c.g, c.b)) / (960. * p.s * p.key));
+    vec3 d =
+        vec3(dot(c, vec3(p.m00, p.m01, p.m02)), dot(c, vec3(p.m10, p.m11, p.m12)), dot(c, vec3(p.m20, p.m21, p.m22)));
+    c = mix(d, vec3(max(c.r, max(c.g, c.b))), clip);
+    float q0 = dot(A[fi(b)].rgb, vec3(.25, .5, .25)),
+          sure = smoothstep(.15, 1., q0 / (p.s * .9 + 3. * sqrt(max(A[fi(b)].w, 0.))));
+    c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, sure);
+    // black is only known to a fraction of a sensor step, so shadows fade into it instead of being cut off (the same at every exposure)
+    float Y = dot(c, vec3(.2126, .7152, .0722)), toe = .5 * p.key, Ys = .5 * (Y + sqrt(Y * Y + toe * toe));
+    c += Ys - Y;
+    Y = max(Ys, 1e-5);
+    c = mix(vec3(Y), c,
+            clamp(Y / max(Y - min(c.r, min(c.g, c.b)), 1e-6), 0.,
+                  1.));  // out-of-range colours: reduce saturation, keep brightness
+    vec2 g = clamp(f / 8. - .5, vec2(0), vec2(LW - 1.001, LH - 1.001));
+    ivec2 gi = ivec2(g);
+    vec2 gf = g - gi;
+    int n = 2 * LW * LH;
+    vec2 ab = mix(mix(low[n + gi.y * LW + gi.x].xy, low[n + gi.y * LW + gi.x + 1].xy, gf.x),
+                  mix(low[n + (gi.y + 1) * LW + gi.x].xy, low[n + (gi.y + 1) * LW + gi.x + 1].xy, gf.x), gf.y);
+    float L = log2(Y + .002), base = ab.x * L + ab.y, t = log2(p.target);
+    float shift = (t - base) * p.local;
+    shift = clamp(shift, -2.5, 2.2);
+    // brighten a shadow only as far as the sensor saw something in it (steps of light); lifting bare black gives grey mud
+    if (shift > 0.) shift *= smoothstep(-1., 3.5, log2(max(exp2(base) / p.key, 1e-3)));
+    float gain = exp2(shift + .12 * clamp(L - base, -2., 2.));
+    c *= gain;
+    Y *= gain;
+    float ty = curve(Y);
+    vec3 lum = c * (ty / max(Y, 1e-5)), chn = vec3(curve(c.r), curve(c.g), curve(c.b));
+    c = mix(lum, chn, .55);
+    float y = dot(c, vec3(.2126, .7152, .0722)), hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b)),
+          s = (hi - lo) / max(hi, 1e-4);  // vividness: lift dull colours most, spare skin and near-black
+    float skin = (c.r > c.g && c.g > c.b) ? smoothstep(.0, .25, (c.g - c.b) / max(c.r - c.b, 1e-4)) *
+                                                smoothstep(1., .7, (c.g - c.b) / max(c.r - c.b, 1e-4))
+                                          : 0.;
+    float vv = p.vivid * (1. - .7 * s) * (1. - .5 * skin) * smoothstep(.0, .03, y);
+    c = mix(vec3(y), c, 1. + vv);
+    float over = max(c.r, max(c.g, c.b));
+    if (over > 1.) c = mix(vec3(y), c, (1. - y) / max(over - y, 1e-4));
+    c = max(c, 0.);
+    rgb[o.y * OW + o.x] = vec4(enc(c.r), enc(c.g), enc(c.b), 0.);
+}

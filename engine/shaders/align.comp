@@ -1,0 +1,76 @@
+#include "common.glsl"
+layout(local_size_x = 4, local_size_y = 4) in;
+// step 0: coarse search over +-24 quads on quarter-size luma.  step 1: refine to one quad
+float cp(ivec2 q, int o) {
+    q = clamp(q, ivec2(0), ivec2(CW - 1, CH - 1));
+    return pyr[o + q.y * CW + q.x];
+}
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+    float sd = sqrt(p.s * p.s * p.nb) * .5;
+    if (pc.step == 0) {
+        if (t.x >= TW || t.y >= TH) return;
+        float best = 1e30;
+        ivec2 bv = ivec2(0);
+        for (int y = -6; y <= 6; y++)
+            for (int x = -6; x <= 6; x++) {
+                float c = 0.;
+                for (int j = -2; j < 10; j++)
+                    for (int i = -2; i < 10; i++) {
+                        ivec2 q = t * 8 + ivec2(i, j);
+                        c += abs(cp(q, 0) - cp(q + ivec2(x, y), CW * CH));
+                    }
+                c += sd * .25 * 36. * min(1., length(vec2(x, y)) * .35);
+                if (c < best) {
+                    best = c;
+                    bv = ivec2(x, y);
+                }
+            }
+        mv[t.y * TW + t.x] = bv * 4;
+    } else {
+        if (t.x >= FW || t.y >= FH) return;
+        int off = TW * TH;
+        ivec2 o = t * 16, ct = t / 2;
+        float best = 1e30;
+        ivec2 bv = ivec2(0);
+        ivec2 cand[6];
+        cand[0] = ivec2(0);
+        const ivec2 nb[5] = ivec2[](ivec2(0), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+        for (int k = 0; k < 5; k++) {
+            ivec2 c = clamp(ct + nb[k], ivec2(0), ivec2(TW - 1, TH - 1));
+            cand[k + 1] = mv[c.y * TW + c.x];
+        }
+        for (int k = 0; k < 6; k++) {
+            float c = 0.;
+            for (int j = 0; j < 16; j += 2)
+                for (int i = 0; i < 16; i++) {
+                    ivec2 q = o + ivec2(i, j);
+                    c += abs(qy(cur[qi(q)]) - qy(h0[qi(q + cand[k])]));
+                }
+            if (k == 0) c *= .92;
+            if (c < best) {
+                best = c;
+                bv = cand[k];
+            }
+        }
+        if (bv != ivec2(0)) {
+            ivec2 b0 = bv;
+            best = 1e30;
+            for (int y = -3; y <= 3; y++)
+                for (int x = -3; x <= 3; x++) {
+                    ivec2 v = b0 + ivec2(x, y);
+                    float c = 0.;
+                    for (int j = -2; j < 18; j += 2)
+                        for (int i = -2; i < 18; i++) {
+                            ivec2 q = o + ivec2(i, j);
+                            c += abs(qy(cur[qi(q)]) - qy(h0[qi(q + v)]));
+                        }
+                    if (c < best) {
+                        best = c;
+                        bv = v;
+                    }
+                }
+        }
+        mv[off + t.y * FW + t.x] = bv;
+    }
+}

@@ -1,0 +1,26 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// Second look after merging: with less noise, weaker defects stand out. Output goes to B for the colour stages.
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= QW || q.y >= QH) return;
+    int k = qi(q);
+    vec4 c = h1[k], m1 = vec4(-1e9), m2 = m1, l1 = vec4(1e9), l2 = l1, sum = vec4(0);
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+            if (i != 0 || j != 0) {
+                vec4 v = h1[qi(q + ivec2(i, j))];
+                sum += v;
+                vec4 a = max(m1, v);
+                m2 = max(m2, min(m1, v));
+                m1 = a;
+                vec4 b = min(l1, v);
+                l2 = min(l2, max(l1, v));
+                l1 = b;
+            }
+    vec4 mean = (sum - m1 - l1) / 6., sd = sqrt(qvar(max(mean, vec4(0))) / max(n1[k], 1.));
+    float spread = 1.2;
+    vec4 rng = (m2 - l2) * spread;
+    bvec4 hot = greaterThan(c, m2 + max(1.6 * sd, rng * .5)), dead = lessThan(c, l2 - max(1.6 * sd, rng * .5));
+    B[k] = mix(mix(c, mean, hot), mean, dead);
+}

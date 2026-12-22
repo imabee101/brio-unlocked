@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Firmware tool for the Logitech Brio.  Run without arguments for help."""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "firmware"))
+from brio.cli import main  # noqa: E402
+
+sys.exit(main())

@@ -1,0 +1,28 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// USB words (3 x 10 bit) -> camera link bytes (4 high bytes + 1 byte of low bits, 2612 bytes a row) -> pixels
+uint word(uint i) {
+    uint u = inp[i / 3u], c = i % 3u;
+    return (((u >> (8u * c)) & 255u) << 2) | ((u >> (24u + 2u * c)) & 3u);
+}
+uint byteAt(uint b) {
+    uint g = b / 5u * 4u, k = b % 5u;
+    if (k < 4u) return word(g + k) >> 2;
+    return (word(g) & 3u) | ((word(g + 1u) & 3u) << 2) | ((word(g + 2u) & 3u) << 4) | ((word(g + 3u) & 3u) << 6);
+}
+float pix(uint x, uint y) {
+    uint o = y * 2612u + (x / 4u) * 5u, k = x & 3u;
+    return float((byteAt(o + k) << 2) | ((byteAt(o + 4u) >> (2u * k)) & 3u));
+}
+void main() {
+    uvec2 q = gl_GlobalInvocationID.xy;
+    if (q.x >= QW || q.y >= QH) return;
+    uvec2 x = q * 2u;
+    int k = int(q.y * QW + q.x);
+    vec4 d = mix(dark[k], dark[QW * QH + k], p.dmix);
+    vec4 v = (vec4(pix(x.x, x.y), pix(x.x + 1u, x.y), pix(x.x, x.y + 1u), pix(x.x + 1u, x.y + 1u)) -
+              vec4(p.b0, p.b1, p.b2, p.b3) - d) *
+             p.s;
+    B[k] = mix(v, vec4(-1e6),
+               greaterThan(abs(d), vec4(4.))); /* known bad pixels are marked, the next stage fills them in */
+}

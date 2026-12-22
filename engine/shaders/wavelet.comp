@@ -1,0 +1,142 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// Noise filter.  The picture is split into six sizes of detail; at each size only what stands clear of the noise expected
+// there is kept.  Nothing is grouped or sorted, so noise can not turn into edges, specks or flat patches.
+// Sizes 0-1 work on the full picture, 2-3 on a half-size and 4-5 on a quarter-size one: smooth enough by then, and much faster.
+//   0        camera colours -> brightness and two colour differences, lone outliers held to their neighbours (A -> B)
+//   smooth   this size -> next size, between A and B;   keep: the real part of what the smoothing took away (-> acc)
+//   shrink   every second pixel;   join: the coarse result back into the finer one, at the end to camera colours (-> A)
+const int SMOOTH = 0, KEEP = 1, SHRINK = 2, JOIN = 3;
+//                          step: 1 ..                                                                                                  .. 16
+const int OP[17] = int[](-1, SMOOTH, KEEP, SMOOTH, KEEP, SHRINK, SMOOTH, KEEP, SMOOTH, KEEP, SHRINK, SMOOTH, KEEP,
+                         SMOOTH, KEEP, JOIN, JOIN);
+const int LV[17] =
+    int[](0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 1, 0);  // size of detail; for JOIN: the finer grid
+const bool FB[17] = bool[](false, true, true, false, false, false, false, false, true, true, false, true, true, false,
+                           false, false, false);  // reads from B (KEEP: the unsmoothed one)
+// share of one frame's noise variance that lands in each size, for brightness and colour, and what a row offset adds (docs/measurements.md)
+const float NY[6] = float[](1.05, .135, .0283, .0067, .00164, .00043),
+            NC[6] = float[](.60, .31, .093, .024, .0061, .0015);
+const float RY[6] = float[](.431, .118, .048, .020, .0141, .0076), RC[6] = float[](.055, .10, .067, .028, .020, .009);
+const float K[3] = float[](.375, .25, .0625);
+const int GW[3] = int[](W, QW, QW / 2), GH[3] = int[](H, QH, (QH + 1) / 2),
+          GO[3] = int[](0, W *H, W *H + QW * QH);  // the three grids and where their sums live in acc
+int g, op, lv;
+bool fb;
+// mirrored at the border: repeating the last pixel instead would count its noise many times over
+int mi(ivec2 x, int g) {
+    ivec2 m = ivec2(GW[g] - 1, GH[g] - 1);
+    x = abs(x);
+    x = min(x, 2 * m - x);
+    return x.y * GW[g] + x.x;
+}
+vec4 src(ivec2 x) {
+    int i = mi(x, g);
+    return fb ? B[i] : A[i];
+}
+vec4 dst(ivec2 x) {
+    int i = mi(x, g);
+    return fb ? A[i] : B[i];
+}
+// value of the coarser grid at a pixel of this one; cubic, because straight lines between the points show as a fine grid next to lamps
+const float CU[2][4] = float[][](float[](0., 1., 0., 0.), float[](-.0625, .5625, .5625, -.0625));
+vec3 coarse(ivec2 x, int c) {
+    ivec2 a = x >> 1, o = x & 1;
+    vec3 s = vec3(0);
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            float k = CU[o.x][i] * CU[o.y][j];
+            if (k != 0.) s += k * acc[GO[c] + mi(a + ivec2(i - 1, j - 1), c)].xyz;
+        }
+    return s;
+}
+void main() {
+    ivec2 x = ivec2(gl_GlobalInvocationID.xy);
+    op = OP[pc.step];
+    lv = LV[pc.step];
+    fb = FB[pc.step];
+    g = op == JOIN ? lv : lv / 2;
+    if (op == SHRINK) g++;
+    if (x.x >= GW[g] || x.y >= GH[g]) return;
+    int me = x.y * GW[g] + x.x;
+    if (pc.step == 0) {
+        vec4 c = A[me];
+        vec3 hi = vec3(-1e9), h2 = hi, lo = vec3(1e9), l2 = lo;
+        for (int j = -1; j <= 1; j++)
+            for (int i = -1; i <= 1; i++)
+                if (i != 0 || j != 0) {
+                    vec3 v = A[mi(x + ivec2(i, j), 0)].rgb, a = max(hi, v), b = min(lo, v);
+                    h2 = max(h2, min(hi, v));
+                    hi = a;
+                    l2 = min(l2, max(lo, v));
+                    lo = b;
+                }
+        c.rgb = clamp(c.rgb, l2, h2);
+        float y = dot(c.rgb, vec3(.25, .5, .25));
+        B[me] = vec4(y, c.r - y, c.b - y, c.w);
+        return;
+    }
+    if (op == SHRINK) {
+        int i = mi(x * 2, g - 1);
+        if (lv == 1)
+            A[me] = B[i];
+        else
+            B[me] = A[i];
+        return;
+    }
+    if (op == JOIN) {
+        vec4 s = acc[GO[g] + me];
+        s.xyz += coarse(x, g + 1);
+        if (g > 0) {
+            acc[GO[g] + me] = s;
+            return;
+        }
+        vec3 o;
+        o.r = s.x + s.y;
+        o.b = s.x + s.z;
+        o.g = 2. * s.x - .5 * (o.r + o.b);
+        A[me] = vec4(o, s.w);
+        return;
+    }
+    int st = 1 << (lv - g);
+    if (op == SMOOTH) {
+        vec4 s = vec4(0);
+        for (int j = -2; j <= 2; j++)
+            for (int i = -2; i <= 2; i++) s += K[abs(i)] * K[abs(j)] * src(x + ivec2(i, j) * st);
+        if (fb)
+            A[me] = s;
+        else
+            B[me] = s;
+        return;
+    }
+    vec4 smo = dst(x), c = src(x);
+    vec3 d = c.xyz - smo.xyz, e = d * d;
+    float w = 1.;  // strength of the detail around here
+    for (int j = -2; j <= 2; j++)
+        for (int i = -2; i <= 2; i++) {
+            int q2 = i * i + j * j;
+            if (q2 == 0 || q2 > 5 || q2 == 2) continue;
+            ivec2 q = x + ivec2(i, j) * st;
+            float k = 1. / (1. + .2 * float(q2));
+            vec3 v = src(q).xyz - dst(q).xyz;
+            e += k * v * v;
+            w += k;
+        }
+    e /= w;
+    // expected noise: known per pixel, because it depends on how many frames were merged there
+    float n = max(n1[qi((x << g) >> 1)], 1.), row = .09 * p.s * p.s / n, v = max(smo.w, p.s * p.s * .004);
+    vec3 no = vec3(NY[lv] * v + RY[lv] * row, vec2(NC[lv] * v + RC[lv] * row));
+    // r: strength over what noise alone gives (1 = pure noise).  Both colour differences are judged together: twice the evidence.
+    vec3 r = e / no;
+    r.yz = vec2(.5 * (r.y + r.z));
+    vec3 a = vec3(p.denoise, p.chroma, p.chroma), f = smoothstep(a, 3. * a, r);
+    if (lv < 2)
+        f.yz *=
+            lv == 0 ? .25 : .7;  // the finest colour detail is mostly guesswork between colour sites: fringes at lamps
+    if (lv == 0) f.x = max(f.x, .12);  // a trace of the finest grain, or skin looks like wax
+    bool first = (lv & 1) == 0;
+    int o = GO[g] + me;
+    vec3 s = (first ? vec3(0) : acc[o].xyz) + f * d;
+    if (lv == 5) s += smo.xyz;
+    acc[o] = vec4(s, v * .03 + row * .02);
+}

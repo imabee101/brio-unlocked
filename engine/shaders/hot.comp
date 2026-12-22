@@ -1,0 +1,24 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// Known bad pixels get their neighbours' average; a pixel far above all but one of its 8 same-colour neighbours is a defect, not light
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= QW || q.y >= QH) return;
+    vec4 c = B[qi(q)], m1 = vec4(-1e9), m2 = m1, lo = vec4(1e9), sum = vec4(0), n = vec4(0);
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+            if (i != 0 || j != 0) {
+                vec4 v = B[qi(q + ivec2(i, j))], ok = vec4(greaterThan(v, vec4(-1e5)));
+                sum += v * ok;
+                n += ok;
+                lo = min(lo, mix(vec4(1e9), v, ok));
+                vec4 a = max(m1, v);
+                m2 = max(m2, min(m1, v));
+                m1 = a;
+            }
+    vec4 many = vec4(greaterThan(n, vec4(3.5))),
+         mean = mix(sum / max(n, vec4(1)), (sum - m1 - lo) / max(n - 2., vec4(1)), many),
+         sd = sqrt(qvar(max(mean, vec4(0))));
+    bvec4 hot = greaterThan(c, max(m2, mean) * 1.4 + 4. * sd), dead = lessThan(c, lo * .6 - 5. * sd);
+    cur[qi(q)] = mix(mix(c, mean, hot), mean, dead);
+}

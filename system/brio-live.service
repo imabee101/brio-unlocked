@@ -1,0 +1,14 @@
+[Unit]
+Description=Brio Live: camera picture processed on the graphics card
+StartLimitIntervalSec=0
+
+[Service]
+# Optional settings, for example  BRIO_LIVE_OPTIONS=--vivid 0.3 --mains 50
+Environment=BRIO_LIVE_OPTIONS=
+EnvironmentFile=-%h/.config/brio-live.conf
+ExecStart=%h/.local/bin/brio-live --service $BRIO_LIVE_OPTIONS
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

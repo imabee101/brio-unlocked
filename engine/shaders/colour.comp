@@ -1,0 +1,44 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+float raw(ivec2 x) {
+    return B[(x.y >> 1) * QW + (x.x >> 1)][(x.y & 1) * 2 + (x.x & 1)] * (((x.x & 1) == 1 && (x.y & 1) == 0)   ? p.wr
+                                                                         : ((x.x & 1) == 0 && (x.y & 1) == 1) ? p.wb
+                                                                                                              : 1.);
+}
+float df(ivec2 x) {
+    ivec2 m =
+        ivec2(x.x < 0 ? -x.x : (x.x >= W ? 2 * W - 2 - x.x : x.x), x.y < 0 ? -x.y : (x.y >= H ? 2 * H - 2 - x.y : x.y));
+    return raw(m) - green[m.y * W + m.x];
+}
+void main() {
+    ivec2 x = ivec2(gl_GlobalInvocationID.xy);
+    if (x.x >= W || x.y >= H) return;
+    float g = green[x.y * W + x.x], r, b;
+    const ivec2 X = ivec2(1, 0), Y = ivec2(0, 1);
+    int k = (x.y & 1) * 2 + (x.x & 1);
+    float cross = 0.;
+    if (k == 1 || k == 2) cross = (df(x - X - Y) + df(x + X - Y) + df(x - X + Y) + df(x + X + Y)) * .25;
+    if (k == 1) {
+        r = g + df(x);
+        b = g + cross;
+    } else if (k == 2) {
+        b = g + df(x);
+        r = g + cross;
+    } else {
+        float h = (df(x - X) + df(x + X)) * .5, v = (df(x - Y) + df(x + Y)) * .5;
+        if (k == 0) {
+            r = g + h;
+            b = g + v;
+        } else {
+            r = g + v;
+            b = g + h;
+        }
+    }
+    float n = max(n1[qi(x >> 1)], 1.), t = p.s * p.s * p.nb, a = p.s * p.na;
+    vec3 e = max(vec3(r, g, b), 0.);  // noise of the luma after merging
+    float vy = (p.wr * (a * e.r + p.wr * t) + 2. * (a * e.g + t) + p.wb * (a * e.b + p.wb * t)) / 16.;
+    vec2 e2 = (vec2(x) - vec2(W, H) * .5) / length(vec2(W, H) * .5);
+    r *= 1. + .09 * dot(e2, e2);  // this lens passes less red towards the corners
+    float sat = 960. * p.s;
+    A[x.y * W + x.x] = vec4(min(vec3(r, g, b), vec3(sat)), vy / n);
+}

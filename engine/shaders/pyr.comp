@@ -1,0 +1,16 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= CW || q.y >= CH) return;
+    float a = 0., b = 0.;
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            int k = qi(q * 4 + ivec2(i, j));
+            a += qy(cur[k]);
+            b += qy(h0[k]);
+        }
+    int o = q.y * CW + q.x;
+    pyr[o] = a / 16.;
+    pyr[CW * CH + o] = b / 16.;
+}

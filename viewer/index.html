@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Brio Live</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; height: 100dvh; background: #000; color: #ddd; font: 16px system-ui, sans-serif; overflow: hidden; }
+  video { width: 100%; height: 100%; object-fit: contain; }
+  video.mirror { scale: -1 1; }
+  p { position: fixed; inset: auto 0 1rem; margin: auto; width: fit-content; padding: .4rem .8rem; border-radius: .5rem; background: #000a; }
+</style>
+<video id="view" autoplay muted playsinline></video>
+<p id="note" role="status">Click “Allow” so this page can show the camera.</p>
+<script type="module">
+  // Shows the "Brio Live" camera. Everything stays on this computer: nothing is recorded or sent.
+  const view = document.querySelector('#view'), note = document.querySelector('#note');
+  const want = { width: 1920, height: 1080, frameRate: 30 }, isBrio = d => d.label.includes('Brio Live');
+  async function start() {
+    try {
+      let stream = await navigator.mediaDevices.getUserMedia({ video: want });
+      if (!isBrio(stream.getVideoTracks()[0])) { // the browser chose another camera; names are only visible while one is open
+        const cam = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && isBrio(d));
+        stream.getTracks().forEach(t => t.stop());
+        if (!cam) throw new Error('“Brio Live” was not found. Is the brio-live service running?');
+        stream = await navigator.mediaDevices.getUserMedia({ video: { ...want, deviceId: { exact: cam.deviceId } } });
+      }
+      stream.getVideoTracks()[0].onended = () => setTimeout(start, 1000);
+      view.srcObject = stream;
+      note.textContent = 'Brio Live · F: full screen · M: mirror';
+      setTimeout(() => note.hidden = true, 6000);
+    } catch (e) {
+      note.hidden = false;
+      note.textContent = e.name === 'NotAllowedError' ? 'The camera is blocked for this page. Allow it in the address bar, then reload.' : e.message;
+    }
+  }
+  addEventListener('keydown', e => {
+    if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    if (e.key === 'm') view.classList.toggle('mirror');
+  });
+  start();
+</script>
+</html>

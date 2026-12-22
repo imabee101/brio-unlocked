@@ -1,0 +1,32 @@
+#include "common.glsl"
+layout(local_size_x = 4, local_size_y = 4) in;
+// Per tile: mean colour and share of clipped pixels; brightest value, movement, merge depth
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+    if (t.x >= SW || t.y >= SH) return;
+    vec3 s = vec3(0);
+    float cl = 0., mx = 0., n = 0., mm = 0., gd = 0.;
+    vec4 now = vec4(0);
+    int k = 0;
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++) {
+            ivec2 q = ivec2(t.x * QW / SW + i, 67 + t.y * 586 / SH + j);
+            int o = qi(q);
+            vec4 c = h1[o];
+            float m = max(max(c.x, c.w), max(c.y, c.z));
+            bool sat = m > 930. * p.s;
+            cl += sat ? 1. : 0.;
+            if (!sat) {
+                s += vec3(c.y, (c.x + c.w) * .5, c.z);
+                k++;
+            }
+            mx = max(mx, m);
+            n += n1[o];
+            now += cur[o];
+            mm += n1[o] < 2.5 ? 1. : 0.;
+        }
+    int o = t.y * SW + t.x;
+    st[o] = vec4(s / max(float(k), 1.), cl / 256.);
+    st[SW * SH + o] = vec4(mx, mm / 256., n / 256., 0.);
+    st[2 * SW * SH + o] = now / 256.;
+}

@@ -1,0 +1,12 @@
+BasedOnStyle: LLVM
+Language: Cpp
+ColumnLimit: 120
+IndentWidth: 4
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+SortIncludes: false
+ReflowComments: false
+IndentPPDirectives: None
+SpacesBeforeTrailingComments: 2

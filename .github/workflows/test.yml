@@ -1,0 +1,34 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m venv .venv && .venv/bin/pip install keystone-engine unicorn setuptools
+      - name: Build tool, flasher and safety net against a simulated camera
+        run: make test-tools PYTHON=.venv/bin/python
+      - run: shellcheck install.sh
+      - name: No firmware or recordings in the repository
+        run: "! git ls-files | grep -iE '\\.(bin|exe|dmg|npy|npz|asm\\.txt)$'"
+
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y glslc mesa-vulkan-drivers libvulkan1 ffmpeg
+      - run: rustup update stable && rustup component add clippy rustfmt
+      - run: make test-engine
+      - run: python3 -m venv .venv && .venv/bin/pip install numpy pillow
+      - name: Picture quality, on a software Vulkan driver
+        run: make test-picture PYTHON=.venv/bin/python
+        env: { FRAMES: 12 }

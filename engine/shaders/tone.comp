@@ -1,0 +1,36 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+// Local brightness by guided filter: smooth inside areas, sharp at edges, so no halos
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= LW || q.y >= LH) return;
+    int o = q.y * LW + q.x, n = LW * LH;
+    if (pc.step == 0) {
+        float s = 0.;
+        for (int j = 0; j < 8; j++)
+            for (int i = 0; i < 8; i++) {
+                vec3 c = A[fi(q * 8 + ivec2(i, j))].rgb;
+                s += dot(c, vec3(.25, .5, .25));
+            }
+        low[o] = vec4(log2(max(s / 64., 0.) * p.key + .002), 0, 0, 0);
+        return;
+    }
+    const int R = 9;
+    vec2 a = vec2(0);
+    float w = 0.;
+    for (int j = -R; j <= R; j++)
+        for (int i = -R; i <= R; i++) {
+            ivec2 k = q + ivec2(i, j);
+            if (k.x < 0 || k.y < 0 || k.x >= LW || k.y >= LH) continue;
+            float g = exp(-float(i * i + j * j) / 50.);
+            vec4 v = low[(pc.step == 2 ? n : 0) + k.y * LW + k.x];
+            a += g * (pc.step == 1 ? vec2(v.x, v.x * v.x) : v.xy);
+            w += g;
+        }
+    a /= w;
+    if (pc.step == 1) {
+        float v = max(a.y - a.x * a.x, 0.), k = v / (v + .6);
+        low[n + o] = vec4(k, a.x * (1. - k), 0, 0);
+    } else
+        low[2 * n + o] = vec4(a, 0, 0);
+}

@@ -1,0 +1,27 @@
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+float raw(ivec2 x) {
+    x = ivec2(x.x < 0 ? -x.x : (x.x >= W ? 2 * W - 2 - x.x : x.x), x.y < 0 ? -x.y : (x.y >= H ? 2 * H - 2 - x.y : x.y));
+    return B[(x.y >> 1) * QW + (x.x >> 1)][(x.y & 1) * 2 + (x.x & 1)] * (((x.x & 1) == 1 && (x.y & 1) == 0)   ? p.wr
+                                                                         : ((x.x & 1) == 0 && (x.y & 1) == 1) ? p.wb
+                                                                                                              : 1.);
+}
+void main() {
+    ivec2 x = ivec2(gl_GlobalInvocationID.xy);
+    if (x.x >= W || x.y >= H) return;
+    float c = raw(x);
+    if (((x.x ^ x.y) & 1) == 0) {
+        green[x.y * W + x.x] = c;
+        return;
+    }
+    const ivec2 X = ivec2(1, 0), Y = ivec2(0, 1);
+    float l = raw(x - X), r = raw(x + X), u = raw(x - Y), d = raw(x + Y),
+          lh = (2. * c - raw(x - 2 * X) - raw(x + 2 * X)) * .25, lv = (2. * c - raw(x - 2 * Y) - raw(x + 2 * Y)) * .25;
+    float k = qi(x >> 1), sd = sqrt(p.s * (p.na * max(c, 0.) + p.s * p.nb) / max(n1[int(k)], 1.));
+    float dh = abs(l - r) + 2. * abs(lh) + sd, dv = abs(u - d) + 2. * abs(lv) + sd;
+    dh *= dh;
+    dv *= dv;
+    // take only as much fine detail from the other colour as stands clear of its noise
+    float f = .9 * smoothstep(.5, 2.5, max(abs(lh), abs(lv)) / (sd + 1e-6));
+    green[x.y * W + x.x] = (dv * ((l + r) * .5 + lh * f) + dh * ((u + d) * .5 + lv * f)) / (dh + dv);
+}

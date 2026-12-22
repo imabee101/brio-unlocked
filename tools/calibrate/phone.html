@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Camera colour calibration</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  #patch { position: fixed; inset: 0; touch-action: none; }
+  #text { position: fixed; inset-inline: 0; inset-block-start: max(1rem, env(safe-area-inset-top)); margin: 0; padding-inline: 1.5rem;
+          text-align: center; font: 600 1.25rem/1.4 system-ui, sans-serif; color: #000; text-wrap: balance; }
+</style>
+</head>
+<body>
+<div id="patch"></div>
+<p id="text" role="status">Connecting to the PC…</p>
+<script>
+  // The PC decides what is on screen. Every colour is confirmed once it has really been drawn.
+  const patch = document.getElementById('patch'), text = document.getElementById('text');
+  const drawn = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  text.style.color = '#eee';
+  (async () => {
+    let n = -1;
+    for (;;) {
+      try {
+        const r = await fetch('/next?after=' + n, { cache: 'no-store' });
+        if (r.status === 204) continue;
+        if (!r.ok) throw new Error(r.status);
+        const c = await r.json();
+        patch.style.backgroundColor = 'color(display-p3 ' + c.rgb.join(' ') + ')';
+        text.textContent = c.text; text.style.color = c.rgb[1] > .5 ? '#000' : '#eee';
+        await drawn();
+        n = c.n;
+        await fetch('/shown?n=' + n, { method: 'POST' });
+      } catch { n = -1; await pause(500); }
+    }
+  })();
+</script>
+</body>
+</html>
